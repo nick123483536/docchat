@@ -1,7 +1,7 @@
 // Override with TEST_DATABASE_URL. The database name must end in _test, because
 // globalSetup DROPS it: this guard stops a typo from wiping the real database.
 export const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? "postgres://docchat:docchat@localhost:5432/docchat_test";
+  process.env.TEST_DATABASE_URL ?? "postgres://docchat:docchat@localhost:5433/docchat_test";
 
 export function testDbName(): string {
   const name = new URL(TEST_DATABASE_URL).pathname.slice(1);

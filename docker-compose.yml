@@ -5,8 +5,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-docchat}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-docchat}
       POSTGRES_DB: ${POSTGRES_DB:-docchat}
+    # Host port 5433, not 5432, so it doesn't clash with a Postgres installed on the
+    # host machine. Inside the compose network the API still uses db:5432.
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
