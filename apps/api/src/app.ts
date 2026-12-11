@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { pool } from "./db/pool.ts";
+import { authRouter } from "./routes/auth.ts";
 
 export function createApp() {
   const app = express();
@@ -14,12 +15,25 @@ export function createApp() {
     }
   });
 
+  app.use("/auth", authRouter);
+
   app.use((_req, res) => {
     res.status(404).json({ error: "Not found" });
   });
 
   // Last-resort error handler: log the details, never send them to the client.
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    // express.json() rejects malformed or oversized bodies with a status we can pass on.
+    if (typeof err === "object" && err !== null && "type" in err) {
+      if (err.type === "entity.parse.failed") {
+        res.status(400).json({ error: "Request body is not valid JSON" });
+        return;
+      }
+      if (err.type === "entity.too.large") {
+        res.status(413).json({ error: "Request body is too large" });
+        return;
+      }
+    }
     console.error(err);
     res.status(500).json({ error: "Something went wrong" });
   });

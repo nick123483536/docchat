@@ -25,6 +25,9 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-docchat}:${POSTGRES_PASSWORD:-docchat}@db:5432/${POSTGRES_DB:-docchat}
       PORT: 4000
+      # Dev-only fallback so `docker compose up` works from a fresh clone.
+      # Set a real JWT_SECRET in .env for anything beyond local use.
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-jwt-secret}
     ports:
       - "4000:4000"
     volumes:

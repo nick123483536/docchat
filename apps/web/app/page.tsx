@@ -1,30 +1,52 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-type Status = "checking" | "ok" | "down";
+type User = { id: string; email: string };
 
-// Placeholder home page for the scaffold step: shows whether the API and database are reachable.
+// Home page. For now it only shows who is logged in; documents and chat come in later steps.
+// The real access check is in the API (every route needs a valid session cookie);
+// this redirect is just so logged-out users land on the login page.
 export default function Home() {
-  const [status, setStatus] = useState<Status>("checking");
+  const router = useRouter();
+  const [user, setUser] = useState<User | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((res) => setStatus(res.ok ? "ok" : "down"))
-      .catch(() => setStatus("down"));
-  }, []);
+    fetch("/api/auth/me")
+      .then(async (res) => {
+        if (res.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        if (!res.ok) throw new Error();
+        const data: { user: User } = await res.json();
+        setUser(data.user);
+      })
+      .catch(() => setError("Could not reach the server"));
+  }, [router]);
 
-  const label = { checking: "Checking…", ok: "API and database are up", down: "API or database is down" }[status];
-  const color = { checking: "bg-gray-400", ok: "bg-green-500", down: "bg-red-500" }[status];
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
+  }
+
+  if (error) return <main className="mx-auto max-w-xl px-6 py-24 text-red-600">{error}</main>;
+  if (!user) return <main className="mx-auto max-w-xl px-6 py-24 text-gray-500">Loading…</main>;
 
   return (
     <main className="mx-auto max-w-xl px-6 py-24">
-      <h1 className="text-3xl font-semibold">DocChat</h1>
+      <header className="flex items-center justify-between">
+        <h1 className="text-3xl font-semibold">DocChat</h1>
+        <div className="flex items-center gap-3 text-sm">
+          <span className="text-gray-600">{user.email}</span>
+          <button onClick={logout} className="rounded-md border border-gray-300 px-3 py-1 hover:bg-gray-50">
+            Log out
+          </button>
+        </div>
+      </header>
       <p className="mt-2 text-gray-600">Ask questions about your own documents.</p>
-      <p className="mt-8 flex items-center gap-2 text-sm">
-        <span className={`inline-block h-2.5 w-2.5 rounded-full ${color}`} />
-        {label}
-      </p>
     </main>
   );
 }

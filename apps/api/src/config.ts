@@ -11,5 +11,9 @@ function required(name: string): string {
 export const config = {
   port: Number(process.env.PORT ?? 4000),
   databaseUrl: required("DATABASE_URL"),
+  jwtSecret: required("JWT_SECRET"),
+  // Secure cookies are only sent over HTTPS. Off by default so `docker compose up`
+  // works on http://localhost; turn on wherever the app is served over HTTPS.
+  cookieSecure: process.env.COOKIE_SECURE === "true",
   minSimilarity: Number(process.env.MIN_SIMILARITY ?? 0.35),
 };
