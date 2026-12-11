@@ -1,8 +1,9 @@
-import { readdir, rmdir } from "node:fs/promises";
+import { readdir, rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.ts";
 import { pool } from "../db/pool.ts";
-import { deleteFile, saveFile, STORED_FILE_NAME, storedFilePath, UUID } from "../lib/storage.ts";
+import { logError } from "../lib/log.ts";
+import { deleteFile, saveFile, STORED_FILE_NAME, storedFilePath, userStorageDir, UUID } from "../lib/storage.ts";
 import type { FileKind } from "./extract.ts";
 
 const KINDS: Record<string, FileKind> = { ".pdf": "pdf", ".txt": "txt", ".md": "md" };
@@ -83,10 +84,61 @@ export async function storeUpload(upload: Upload): Promise<DocumentRow> {
     const oldPath = storedFilePath(userId, row.id, row.version - 1, kind);
     await deleteFile(oldPath).catch((err: unknown) => {
       // Not fatal: the new version is committed, and the sweep removes this on the next start.
-      console.error(`could not delete old file for document ${row.id}:`, err);
+      logError(`could not delete old file for document ${row.id}`, err);
     });
   }
   return row;
+}
+
+/**
+ * Hard-deletes one of the user's documents. Returns false if the user has no
+ * document with this id (including when it belongs to someone else).
+ *
+ * The row delete is one statement, so it is atomic, and its chunks go with it
+ * (ON DELETE CASCADE). If an ingest job or a new-version upload holds the row lock,
+ * the delete waits for it and then removes what it wrote; an ingest job that
+ * finishes later finds no row and saves nothing.
+ * Then every stored file of the document is deleted, whatever its version. As with
+ * versioning, files are deleted after the commit, and the start-up sweep catches
+ * any left behind by a crash.
+ */
+export async function deleteDocument(userId: string, documentId: string): Promise<boolean> {
+  const { rowCount } = await pool.query("DELETE FROM documents WHERE id = $1 AND user_id = $2", [documentId, userId]);
+  if (rowCount !== 1) return false;
+  await deleteDocumentFiles(userId, documentId).catch((err: unknown) =>
+    logError(`could not delete files of document ${documentId}`, err),
+  );
+  return true;
+}
+
+async function deleteDocumentFiles(userId: string, documentId: string): Promise<void> {
+  const dir = userStorageDir(userId);
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (err) {
+    if (isNotFound(err)) return;
+    throw err;
+  }
+  const prefix = documentId.toLowerCase();
+  for (const name of names) {
+    if (STORED_FILE_NAME.test(name) && name.toLowerCase().startsWith(prefix)) {
+      await deleteFile(path.join(dir, name));
+    }
+  }
+}
+
+/**
+ * Deletes the user and everything they own. Documents and chunks go with the user
+ * row (ON DELETE CASCADE, one statement), then the whole storage/<userId> folder is
+ * removed. Uploads or ingest jobs running at that moment either finish before the
+ * delete (which then removes their results) or fail to write afterwards.
+ */
+export async function deleteAccount(userId: string): Promise<void> {
+  await pool.query("DELETE FROM users WHERE id = $1", [userId]);
+  await rm(userStorageDir(userId), { recursive: true, force: true }).catch((err: unknown) =>
+    logError(`could not delete storage folder of user ${userId}`, err),
+  );
 }
 
 /**

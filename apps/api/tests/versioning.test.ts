@@ -9,11 +9,15 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { config } from "../src/config.ts";
-import { pool } from "../src/db/pool.ts";
-import { storedFilePath } from "../src/lib/storage.ts";
-import { storeUpload, sweepOrphanFiles } from "../src/services/documents.ts";
-import { markFailed, saveResults } from "../src/services/ingest.ts";
+
+// Own storage folder: test files run in parallel, and this one wipes and sweeps it.
+// Set before the app modules load, because config reads it at import time.
+process.env.STORAGE_DIR = "./storage-test/versioning";
+const { config } = await import("../src/config.ts");
+const { pool } = await import("../src/db/pool.ts");
+const { storedFilePath } = await import("../src/lib/storage.ts");
+const { storeUpload, sweepOrphanFiles } = await import("../src/services/documents.ts");
+const { markFailed, saveResults } = await import("../src/services/ingest.ts");
 
 const DIMS = 1536;
 const NAME = "handbook.pdf";

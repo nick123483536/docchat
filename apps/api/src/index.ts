@@ -15,6 +15,8 @@ async function main() {
   });
 }
 
+// Start-up only (migrations, recovery, sweep): no request has been served yet, so
+// the message can't contain a user's content, and it's what an operator needs.
 main().catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);

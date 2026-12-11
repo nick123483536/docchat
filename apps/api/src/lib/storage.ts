@@ -10,10 +10,16 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // the old one before the database has switched over (see storeUpload).
 // The ids come from our own database and JWT; the checks are a second safety net.
 export function storedFilePath(userId: string, documentId: string, version: number, ext: string): string {
-  if (!UUID.test(userId) || !UUID.test(documentId) || !Number.isInteger(version) || version < 1 || !/^[a-z]+$/.test(ext)) {
+  if (!UUID.test(documentId) || !Number.isInteger(version) || version < 1 || !/^[a-z]+$/.test(ext)) {
     throw new Error("Refusing to build a storage path from unexpected values");
   }
-  return path.join(config.storageDir, userId, `${documentId}-v${version}.${ext}`);
+  return path.join(userStorageDir(userId), `${documentId}-v${version}.${ext}`);
+}
+
+// storage/<userId>. Deleting an account removes this whole folder.
+export function userStorageDir(userId: string): string {
+  if (!UUID.test(userId)) throw new Error("Refusing to build a storage path from an unexpected user id");
+  return path.join(config.storageDir, userId);
 }
 
 // Names this app writes (plus the pre-versioning "<documentId>.<ext>"). The start-up

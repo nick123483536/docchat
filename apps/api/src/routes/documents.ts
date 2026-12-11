@@ -1,10 +1,11 @@
 import { type NextFunction, type Request, type Response, Router } from "express";
 import multer from "multer";
+import { z } from "zod";
 import { pool } from "../db/pool.ts";
 import { UserFacingError } from "../lib/errors.ts";
 import { authedUserId, requireAuth } from "../middleware/requireAuth.ts";
 import type { FileKind } from "../services/extract.ts";
-import { DOCUMENT_COLUMNS, type DocumentRow, kindOf, storeUpload } from "../services/documents.ts";
+import { deleteDocument, DOCUMENT_COLUMNS, type DocumentRow, kindOf, storeUpload } from "../services/documents.ts";
 import { startIngest } from "../services/ingest.ts";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -120,4 +121,16 @@ documentsRouter.post("/", receiveFile, async (req, res) => {
   const row = await storeUpload({ userId, name, kind, data: file.buffer });
   startIngest({ documentId: row.id, userId, version: row.version, name, kind, data: file.buffer });
   res.status(202).json({ document: toJson(row) });
+});
+
+// Hard delete: the row, its chunks and its files. 404 both for "no such document"
+// and "someone else's document", so the response never reveals whether another
+// user's document exists.
+documentsRouter.delete("/:id", async (req, res) => {
+  const id = z.uuid().safeParse(req.params.id);
+  if (!id.success || !(await deleteDocument(authedUserId(req), id.data))) {
+    res.status(404).json({ error: "Document not found" });
+    return;
+  }
+  res.status(204).end();
 });

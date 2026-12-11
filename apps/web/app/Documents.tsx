@@ -45,6 +45,22 @@ export function Documents({ onChange }: { onChange?: (docs: DocumentInfo[]) => v
     return () => clearInterval(timer);
   }, [anyProcessing, load]);
 
+  async function remove(doc: DocumentInfo) {
+    if (!window.confirm(`Delete "${doc.name}"? Its file, text and all versions are permanently deleted.`)) return;
+    setError(null);
+    try {
+      const res = await fetch(`/api/documents/${doc.id}`, { method: "DELETE" });
+      // 404: already gone (e.g. deleted in another tab). Either way, refresh the list.
+      if (!res.ok && res.status !== 404) {
+        const data: { error?: string } = await res.json().catch(() => ({}));
+        setError(data.error ?? "Delete failed");
+      }
+      await load();
+    } catch {
+      setError("Could not reach the server");
+    }
+  }
+
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = ""; // so choosing the same file again still fires onChange
@@ -110,7 +126,7 @@ export function Documents({ onChange }: { onChange?: (docs: DocumentInfo[]) => v
       ) : (
         <ul className="mt-6 space-y-3">
           {docs.map((doc) => (
-            <DocumentItem key={doc.id} doc={doc} />
+            <DocumentItem key={doc.id} doc={doc} onDelete={() => remove(doc)} />
           ))}
         </ul>
       )}
@@ -124,7 +140,7 @@ const STATUS_STYLE = {
   failed: "bg-red-100 text-red-800",
 } as const;
 
-function DocumentItem({ doc }: { doc: DocumentInfo }) {
+function DocumentItem({ doc, onDelete }: { doc: DocumentInfo; onDelete: () => void }) {
   const uploaded = new Date(doc.uploadedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   return (
     <li className="rounded-lg border border-gray-200 p-4">
@@ -138,9 +154,18 @@ function DocumentItem({ doc }: { doc: DocumentInfo }) {
             {doc.pageCount !== null && ` · ${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}`}
           </p>
         </div>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[doc.status]}`}>
-          {doc.status === "processing" ? "Processing…" : doc.status === "ready" ? "Ready" : "Failed"}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[doc.status]}`}>
+            {doc.status === "processing" ? "Processing…" : doc.status === "ready" ? "Ready" : "Failed"}
+          </span>
+          <button
+            onClick={onDelete}
+            aria-label={`Delete ${doc.name}`}
+            className="rounded-md px-2 py-0.5 text-xs text-gray-500 hover:bg-red-50 hover:text-red-700"
+          >
+            Delete
+          </button>
+        </div>
       </div>
 
       {doc.status === "failed" && doc.error && <p className="mt-2 text-sm text-red-700">{doc.error}</p>}

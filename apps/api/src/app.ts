@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { pool } from "./db/pool.ts";
+import { logError } from "./lib/log.ts";
 import { authRouter } from "./routes/auth.ts";
 import { chatRouter } from "./routes/chat.ts";
 import { documentsRouter } from "./routes/documents.ts";
@@ -26,7 +27,7 @@ export function createApp() {
   });
 
   // Last-resort error handler: log the details, never send them to the client.
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     // express.json() rejects malformed or oversized bodies with a status we can pass on.
     if (typeof err === "object" && err !== null && "type" in err) {
       if (err.type === "entity.parse.failed") {
@@ -38,7 +39,7 @@ export function createApp() {
         return;
       }
     }
-    console.error(err);
+    logError(`${req.method} ${req.path} failed`, err);
     res.status(500).json({ error: "Something went wrong" });
   });
 

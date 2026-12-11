@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pool } from "../db/pool.ts";
 import { parseBody } from "../lib/validate.ts";
 import { authedUserId, requireAuth } from "../middleware/requireAuth.ts";
+import { deleteAccount } from "../services/documents.ts";
 import {
   AUTH_COOKIE,
   hashPassword,
@@ -44,22 +45,20 @@ authRouter.post("/signup", async (req, res) => {
   if (!body) return;
 
   const passwordHash = await hashPassword(body.password);
-  try {
-    const { rows } = await pool.query<Pick<UserRow, "id" | "email">>(
-      "INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email",
-      [body.email, passwordHash],
-    );
-    const user = rows[0]!;
-    res.cookie(AUTH_COOKIE, signSession(user.id), { ...sessionCookieOptions, maxAge: SESSION_MAX_AGE_MS });
-    res.status(201).json({ user });
-  } catch (err) {
-    // 23505 = unique_violation on users.email
-    if (typeof err === "object" && err !== null && "code" in err && err.code === "23505") {
-      res.status(409).json({ error: "An account with this email already exists" });
-      return;
-    }
-    throw err;
+  // ON CONFLICT DO NOTHING rather than catching the unique violation: a violation
+  // makes Postgres write the email into its own log ("Key (email)=(...) already
+  // exists"), where it would outlive a deleted account.
+  const { rows } = await pool.query<Pick<UserRow, "id" | "email">>(
+    "INSERT INTO users (email, password_hash) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING RETURNING id, email",
+    [body.email, passwordHash],
+  );
+  const user = rows[0];
+  if (!user) {
+    res.status(409).json({ error: "An account with this email already exists" });
+    return;
   }
+  res.cookie(AUTH_COOKIE, signSession(user.id), { ...sessionCookieOptions, maxAge: SESSION_MAX_AGE_MS });
+  res.status(201).json({ user });
 });
 
 authRouter.post("/login", async (req, res) => {
@@ -93,12 +92,30 @@ authRouter.get("/me", requireAuth, async (req, res) => {
     "SELECT id, email, created_at FROM users WHERE id = $1",
     [authedUserId(req)],
   );
-  const user = rows[0];
-  if (!user) {
-    // Valid token but the account is gone (e.g. deleted): end the session.
-    res.clearCookie(AUTH_COOKIE, sessionCookieOptions);
-    res.status(401).json({ error: "Please log in" });
+  const user = rows[0]!; // requireAuth has checked the account exists
+  res.json({ user: { id: user.id, email: user.email, createdAt: user.created_at } });
+});
+
+const deleteAccountBody = z.object({
+  password: z.string({ error: "Password is required" }).min(1, "Password is required"),
+});
+
+// Deletes the account and everything in it: documents, chunks (database cascade)
+// and stored files. The password is asked again so an unlocked laptop or a stolen
+// session cookie isn't enough to wipe an account.
+authRouter.delete("/account", requireAuth, async (req, res) => {
+  const body = parseBody(deleteAccountBody, req.body, res);
+  if (!body) return;
+  const userId = authedUserId(req);
+  const { rows } = await pool.query<Pick<UserRow, "password_hash">>("SELECT password_hash FROM users WHERE id = $1", [
+    userId,
+  ]);
+  // 403, not 401: the session is valid, the password is wrong. (401 would make the UI log out.)
+  if (!(await verifyPassword(body.password, rows[0]?.password_hash))) {
+    res.status(403).json({ error: "Incorrect password" });
     return;
   }
-  res.json({ user: { id: user.id, email: user.email, createdAt: user.created_at } });
+  await deleteAccount(userId);
+  res.clearCookie(AUTH_COOKIE, sessionCookieOptions);
+  res.status(204).end();
 });

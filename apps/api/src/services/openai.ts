@@ -1,5 +1,5 @@
 import { config } from "../config.ts";
-import { UserFacingError } from "../lib/errors.ts";
+import { OpenAIError, UserFacingError } from "../lib/errors.ts";
 
 const MAX_ATTEMPTS = 4;
 const BASE_DELAY_MS = 500;
@@ -19,6 +19,17 @@ function retryDelayMs(attempt: number, retryAfter: string | null): number {
   if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_DELAY_MS);
   const base = BASE_DELAY_MS * 2 ** (attempt - 1);
   return Math.min(base + Math.random() * base * 0.5, MAX_DELAY_MS);
+}
+
+// OpenAI error bodies look like {"error": {"code": "...", "type": "...", "message": "..."}}.
+// Keep only the code or type, and only if it looks like an identifier; drop the message.
+async function openAIErrorCode(res: Response): Promise<string | undefined> {
+  const body: unknown = await res.json().catch(() => undefined);
+  if (typeof body !== "object" || body === null || !("error" in body)) return undefined;
+  const { error } = body;
+  if (typeof error !== "object" || error === null) return undefined;
+  const value = ("code" in error && error.code) || ("type" in error && error.type);
+  return typeof value === "string" && /^[a-z0-9_]{1,64}$/i.test(value) ? value : undefined;
 }
 
 /**
@@ -43,8 +54,7 @@ export async function postOpenAI(endpoint: string, body: unknown, timeoutMs: num
       });
       if (res.ok) return await res.json();
 
-      const detail = (await res.text()).slice(0, 500);
-      lastError = new Error(`OpenAI ${endpoint} returned ${res.status}: ${detail}`);
+      lastError = new OpenAIError(endpoint, res.status, await openAIErrorCode(res));
       if (!isRetryableStatus(res.status)) throw lastError;
       retryAfter = res.headers.get("retry-after");
     } catch (err) {

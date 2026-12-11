@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Chat } from "./Chat";
+import { DeleteAccount } from "./DeleteAccount";
 import { type DocumentInfo, Documents } from "./Documents";
 
 type User = { id: string; email: string };
@@ -15,10 +16,14 @@ export default function Home() {
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasReadyDocuments, setHasReadyDocuments] = useState(false);
-  const onDocumentsChange = useCallback(
-    (docs: DocumentInfo[]) => setHasReadyDocuments(docs.some((d) => d.status === "ready")),
-    [],
-  );
+  const [documentIds, setDocumentIds] = useState<Set<string> | null>(null);
+  const onDocumentsChange = useCallback((docs: DocumentInfo[]) => {
+    setHasReadyDocuments(docs.some((d) => d.status === "ready"));
+    // Keep the same Set object while the ids are unchanged (polling), so Chat's effect doesn't re-run.
+    setDocumentIds((prev) =>
+      prev && prev.size === docs.length && docs.every((d) => prev.has(d.id)) ? prev : new Set(docs.map((d) => d.id)),
+    );
+  }, []);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -55,7 +60,8 @@ export default function Home() {
       </header>
       <p className="mt-2 text-gray-600">Ask questions about your own documents.</p>
       <Documents onChange={onDocumentsChange} />
-      <Chat hasReadyDocuments={hasReadyDocuments} />
+      <Chat hasReadyDocuments={hasReadyDocuments} documentIds={documentIds} />
+      <DeleteAccount onDeleted={() => router.replace("/signup")} />
     </main>
   );
 }

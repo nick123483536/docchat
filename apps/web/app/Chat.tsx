@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
 type Citation = { ref: number; documentId: string; name: string; version: number; page: number; snippet: string };
 type ChatResponse = { answer: string; citations: Citation[]; found: boolean };
@@ -8,10 +8,21 @@ type Exchange = { id: number; question: string; result?: ChatResponse; error?: s
 
 // Each question is answered on its own: no memory of earlier questions (out of scope for v1).
 // The list below is just this session's history, kept in the browser.
-export function Chat({ hasReadyDocuments }: { hasReadyDocuments: boolean }) {
+// documentIds: the user's current documents. Answers citing a document that has
+// since been deleted are dropped, so its text doesn't stay on screen.
+export function Chat({ hasReadyDocuments, documentIds }: { hasReadyDocuments: boolean; documentIds: Set<string> | null }) {
   const [question, setQuestion] = useState("");
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // Filtered at render time as well as on change, so an answer that arrives just after
+  // its document was deleted is hidden too.
+  const citesOnlyExisting = (x: Exchange) =>
+    !documentIds || !x.result || x.result.citations.every((c) => documentIds.has(c.documentId));
+  useEffect(() => {
+    setExchanges((prev) => (prev.every(citesOnlyExisting) ? prev : prev.filter(citesOnlyExisting)));
+    // Re-run only when the document set changes (page.tsx keeps the same Set while ids are unchanged).
+  }, [documentIds]);
 
   async function ask(e: FormEvent) {
     e.preventDefault();
@@ -62,7 +73,7 @@ export function Chat({ hasReadyDocuments }: { hasReadyDocuments: boolean }) {
       <p className="mt-1 text-xs text-gray-500">Answers come only from your documents, with sources.</p>
 
       <ul className="mt-6 space-y-6">
-        {exchanges.map((x) => (
+        {exchanges.filter(citesOnlyExisting).map((x) => (
           <li key={x.id}>
             <p className="font-medium">{x.question}</p>
             {x.error ? (

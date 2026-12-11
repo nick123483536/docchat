@@ -1,5 +1,6 @@
 import { pool } from "../db/pool.ts";
 import { UserFacingError } from "../lib/errors.ts";
+import { logError } from "../lib/log.ts";
 import { type Chunk, chunkPages } from "./chunk.ts";
 import { embedTexts } from "./embed.ts";
 import { extractPages, type FileKind } from "./extract.ts";
@@ -52,9 +53,9 @@ async function runIngest(job: IngestJob): Promise<void> {
     const saved = await saveResults({ documentId, userId, version, chunks, embeddings, summary, pages: pages.length, emptyPages });
     if (!saved) console.log(`ingest ${documentId} v${version}: deleted or replaced during processing; nothing saved`);
   } catch (err) {
-    console.error(`ingest ${documentId} v${version} failed:`, err);
+    logError(`ingest ${documentId} v${version} failed`, err);
     const message = err instanceof UserFacingError ? err.message : "Processing failed. Please try uploading again.";
-    await markFailed(documentId, userId, version, message).catch((e: unknown) => console.error("markFailed failed:", e));
+    await markFailed(documentId, userId, version, message).catch((e: unknown) => logError("markFailed failed", e));
   }
 }
 

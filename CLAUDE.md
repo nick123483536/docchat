@@ -46,7 +46,7 @@ These come straight from the user research in the brief. Every change must keep 
 - Migrations live in `apps/api/src/db/migrations`, written as plain SQL files and run on start-up.
 
 ## API (all routes except auth need a valid JWT)
-- `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
+- `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `DELETE /auth/account` (body `{ password }`; deletes the user and everything they own)
 - `GET /documents`, `POST /documents` (multipart upload, 20 MB limit, pdf/txt/md only), `DELETE /documents/:id`
 - `POST /chat`: body `{ question }`, returns `{ answer, citations: [{ref, documentId, name, version, page, snippet}], found: boolean }`. `ref` is the chunk number the answer cites as `[ref]`, so the UI can link each marker to its citation.
 
