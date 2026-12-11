@@ -8,6 +8,8 @@ import { summarize } from "./summarize.ts";
 export type IngestJob = {
   documentId: string;
   userId: string;
+  /** The version this job is for. If a newer version is uploaded meanwhile, this job writes nothing. */
+  version: number;
   name: string;
   kind: FileKind;
   data: Buffer;
@@ -28,7 +30,7 @@ export function startIngest(job: IngestJob): void {
 }
 
 async function runIngest(job: IngestJob): Promise<void> {
-  const { documentId, userId, name, kind, data } = job;
+  const { documentId, userId, version, name, kind, data } = job;
   try {
     const { pages, emptyPages } = await extractPages(data, kind);
     if (emptyPages.length === pages.length) {
@@ -40,33 +42,34 @@ async function runIngest(job: IngestJob): Promise<void> {
     }
     const chunks = chunkPages(pages);
 
-    // Cheap early exit before spending OpenAI calls if the user already deleted it.
-    // (The check that matters is the one inside the save transaction.)
-    if (!(await isStillProcessing(documentId, userId))) return;
+    // Cheap early exit before spending OpenAI calls if the user already deleted it
+    // or uploaded a newer version. (The check that matters is inside the save transaction.)
+    if (!(await isStillProcessing(documentId, userId, version))) return;
 
     const embeddings = await embedTexts(chunks.map((c) => c.content));
     const summary = await summarize(name, chunks.map((c) => c.content));
 
-    const saved = await saveResults({ documentId, userId, chunks, embeddings, summary, pages: pages.length, emptyPages });
-    if (!saved) console.log(`ingest ${documentId}: document was deleted during processing; nothing saved`);
+    const saved = await saveResults({ documentId, userId, version, chunks, embeddings, summary, pages: pages.length, emptyPages });
+    if (!saved) console.log(`ingest ${documentId} v${version}: deleted or replaced during processing; nothing saved`);
   } catch (err) {
-    console.error(`ingest ${documentId} failed:`, err);
+    console.error(`ingest ${documentId} v${version} failed:`, err);
     const message = err instanceof UserFacingError ? err.message : "Processing failed. Please try uploading again.";
-    await markFailed(documentId, userId, message).catch((e: unknown) => console.error("markFailed failed:", e));
+    await markFailed(documentId, userId, version, message).catch((e: unknown) => console.error("markFailed failed:", e));
   }
 }
 
-async function isStillProcessing(documentId: string, userId: string): Promise<boolean> {
+async function isStillProcessing(documentId: string, userId: string, version: number): Promise<boolean> {
   const { rowCount } = await pool.query(
-    "SELECT 1 FROM documents WHERE id = $1 AND user_id = $2 AND status = 'processing'",
-    [documentId, userId],
+    "SELECT 1 FROM documents WHERE id = $1 AND user_id = $2 AND version = $3 AND status = 'processing'",
+    [documentId, userId, version],
   );
   return rowCount === 1;
 }
 
-type Results = {
+export type Results = {
   documentId: string;
   userId: string;
+  version: number;
   chunks: Chunk[];
   embeddings: number[][];
   summary: string;
@@ -76,19 +79,23 @@ type Results = {
 
 /**
  * Saves all chunks and marks the document ready, in one transaction.
- * Returns false (and writes nothing) if the document no longer exists.
+ * Returns false (and writes nothing) if the document no longer exists or is now
+ * at a newer version than this job's.
  *
- * SELECT ... FOR UPDATE locks the document row. If a delete comes in while we're
- * inserting, it waits for our commit and then removes the chunks too (ON DELETE
- * CASCADE). If the delete got there first, the row is gone and we stop here.
+ * SELECT ... FOR UPDATE locks the document row. If a delete or a new version
+ * comes in while we're inserting, it waits for our commit and then removes these
+ * chunks (ON DELETE CASCADE, or storeUpload's DELETE). If it got there first, the
+ * row is gone or its version has moved on, and we stop here. Without the version
+ * check, a slow v2 job could save v2's chunks under v3.
+ * Exported for tests.
  */
-async function saveResults(r: Results): Promise<boolean> {
+export async function saveResults(r: Results): Promise<boolean> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const { rowCount } = await client.query(
-      "SELECT 1 FROM documents WHERE id = $1 AND user_id = $2 AND status = 'processing' FOR UPDATE",
-      [r.documentId, r.userId],
+      "SELECT 1 FROM documents WHERE id = $1 AND user_id = $2 AND version = $3 AND status = 'processing' FOR UPDATE",
+      [r.documentId, r.userId, r.version],
     );
     if (rowCount !== 1) {
       await client.query("ROLLBACK");
@@ -129,10 +136,12 @@ async function saveResults(r: Results): Promise<boolean> {
   }
 }
 
-async function markFailed(documentId: string, userId: string, message: string): Promise<void> {
+// Only marks this job's version: a failing v2 job must not mark a newer v3 as failed.
+// Exported for tests.
+export async function markFailed(documentId: string, userId: string, version: number, message: string): Promise<void> {
   await pool.query(
-    "UPDATE documents SET status = 'failed', error = $3 WHERE id = $1 AND user_id = $2 AND status = 'processing'",
-    [documentId, userId, message],
+    "UPDATE documents SET status = 'failed', error = $4 WHERE id = $1 AND user_id = $2 AND version = $3 AND status = 'processing'",
+    [documentId, userId, version, message],
   );
 }
 

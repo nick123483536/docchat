@@ -12,6 +12,8 @@ export type DocumentInfo = {
   emptyPages: number[];
   error: string | null;
   createdAt: string;
+  /** When the current version was uploaded. */
+  uploadedAt: string;
 };
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -51,6 +53,17 @@ export function Documents({ onChange }: { onChange?: (docs: DocumentInfo[]) => v
     // Quick checks for a friendly message; the API enforces the same rules.
     if (file.size > MAX_BYTES) return setError("File is larger than 20 MB.");
     if (!/\.(pdf|txt|md)$/i.test(file.name)) return setError("Only PDF, .txt and .md files are supported.");
+
+    // Same name = new version, and the API deletes the old one at once, so ask first.
+    const existing = docs?.find((d) => d.name === file.name);
+    if (
+      existing &&
+      !window.confirm(
+        `"${existing.name}" already exists (version ${existing.version}). Upload this file as version ${existing.version + 1}? The current version will be deleted.`,
+      )
+    ) {
+      return;
+    }
 
     setUploading(true);
     try {
@@ -112,7 +125,7 @@ const STATUS_STYLE = {
 } as const;
 
 function DocumentItem({ doc }: { doc: DocumentInfo }) {
-  const uploaded = new Date(doc.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const uploaded = new Date(doc.uploadedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   return (
     <li className="rounded-lg border border-gray-200 p-4">
       <div className="flex items-start justify-between gap-3">

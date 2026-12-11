@@ -1,22 +1,14 @@
-import { randomUUID } from "node:crypto";
 import { type NextFunction, type Request, type Response, Router } from "express";
 import multer from "multer";
 import { pool } from "../db/pool.ts";
 import { UserFacingError } from "../lib/errors.ts";
-import { deleteFile, saveFile, storedFilePath } from "../lib/storage.ts";
 import { authedUserId, requireAuth } from "../middleware/requireAuth.ts";
 import type { FileKind } from "../services/extract.ts";
+import { DOCUMENT_COLUMNS, type DocumentRow, kindOf, storeUpload } from "../services/documents.ts";
 import { startIngest } from "../services/ingest.ts";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_NAME_LENGTH = 200;
-const KINDS: Record<string, FileKind> = { ".pdf": "pdf", ".txt": "txt", ".md": "md" };
-
-function kindOf(fileName: string): FileKind | undefined {
-  const dot = fileName.lastIndexOf(".");
-  return dot === -1 ? undefined : KINDS[fileName.slice(dot).toLowerCase()];
-}
-
 // Memory storage: the file is in RAM (max 20 MB) until we've checked it, so a
 // rejected upload never touches the disk.
 const upload = multer({
@@ -79,20 +71,6 @@ function cleanName(original: string): string {
   return base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(-MAX_NAME_LENGTH);
 }
 
-type DocumentRow = {
-  id: string;
-  name: string;
-  version: number;
-  status: "processing" | "ready" | "failed";
-  summary: string | null;
-  page_count: number | null;
-  empty_pages: number[];
-  error: string | null;
-  created_at: Date;
-};
-
-const DOCUMENT_COLUMNS = "id, name, version, status, summary, page_count, empty_pages, error, created_at";
-
 function toJson(row: DocumentRow) {
   return {
     id: row.id,
@@ -104,6 +82,7 @@ function toJson(row: DocumentRow) {
     emptyPages: row.empty_pages,
     error: row.error,
     createdAt: row.created_at,
+    uploadedAt: row.uploaded_at,
   };
 }
 
@@ -112,7 +91,7 @@ documentsRouter.use(requireAuth);
 
 documentsRouter.get("/", async (req, res) => {
   const { rows } = await pool.query<DocumentRow>(
-    `SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE user_id = $1 ORDER BY created_at DESC`,
+    `SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE user_id = $1 ORDER BY uploaded_at DESC`,
     [authedUserId(req)],
   );
   res.json({ documents: rows.map(toJson) });
@@ -137,33 +116,8 @@ documentsRouter.post("/", receiveFile, async (req, res) => {
     return;
   }
 
-  const documentId = randomUUID();
-  let row: DocumentRow;
-  try {
-    const result = await pool.query<DocumentRow>(
-      `INSERT INTO documents (id, user_id, name) VALUES ($1, $2, $3) RETURNING ${DOCUMENT_COLUMNS}`,
-      [documentId, userId, name],
-    );
-    row = result.rows[0]!;
-  } catch (err) {
-    // unique (user_id, name). Uploading a new version of an existing document comes with versioning.
-    if (typeof err === "object" && err !== null && "code" in err && err.code === "23505") {
-      res.status(409).json({ error: `You already have a document named "${name}".` });
-      return;
-    }
-    throw err;
-  }
-
-  const filePath = storedFilePath(userId, documentId, kind);
-  try {
-    await saveFile(filePath, file.buffer);
-  } catch (err) {
-    // Don't leave a document row without its file.
-    await pool.query("DELETE FROM documents WHERE id = $1 AND user_id = $2", [documentId, userId]);
-    await deleteFile(filePath);
-    throw err;
-  }
-
-  startIngest({ documentId, userId, name, kind, data: file.buffer });
+  // Same name as an existing document → stored as its next version (see storeUpload).
+  const row = await storeUpload({ userId, name, kind, data: file.buffer });
+  startIngest({ documentId: row.id, userId, version: row.version, name, kind, data: file.buffer });
   res.status(202).json({ document: toJson(row) });
 });
