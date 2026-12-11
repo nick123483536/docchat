@@ -1,18 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Documents } from "./Documents";
+import { useCallback, useEffect, useState } from "react";
+import { Chat } from "./Chat";
+import { type DocumentInfo, Documents } from "./Documents";
 
 type User = { id: string; email: string };
 
-// Home page: who is logged in, and their documents. Chat comes in a later step.
+// Home page: who is logged in, their documents, and the question box.
 // The real access check is in the API (every route needs a valid session cookie);
 // this redirect is just so logged-out users land on the login page.
 export default function Home() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hasReadyDocuments, setHasReadyDocuments] = useState(false);
+  const onDocumentsChange = useCallback(
+    (docs: DocumentInfo[]) => setHasReadyDocuments(docs.some((d) => d.status === "ready")),
+    [],
+  );
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -48,7 +54,8 @@ export default function Home() {
         </div>
       </header>
       <p className="mt-2 text-gray-600">Ask questions about your own documents.</p>
-      <Documents />
+      <Documents onChange={onDocumentsChange} />
+      <Chat hasReadyDocuments={hasReadyDocuments} />
     </main>
   );
 }

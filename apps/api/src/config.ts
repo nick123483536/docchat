@@ -10,6 +10,19 @@ function required(name: string): string {
   return value;
 }
 
+// LLM_TEMPERATURE: unset → 0 (same question, same answer). Set but empty → don't send a
+// temperature at all, for models that reject it (e.g. OpenAI reasoning models).
+function llmTemperature(): number | undefined {
+  const raw = process.env.LLM_TEMPERATURE;
+  if (raw === undefined) return 0;
+  if (raw.trim() === "") return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 2) {
+    throw new Error("LLM_TEMPERATURE must be a number from 0 to 2, or empty to omit it.");
+  }
+  return value;
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 4000),
   databaseUrl: required("DATABASE_URL"),
@@ -26,6 +39,7 @@ export const config = {
   // Overridable so tests (or an OpenAI-compatible proxy) can stand in for the real API.
   openaiBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/+$/, ""),
   llmModel: process.env.LLM_MODEL ?? "gpt-4.1-mini",
+  llmTemperature: llmTemperature(),
 };
 
 // Fixed by the schema: chunks.embedding is vector(1536).

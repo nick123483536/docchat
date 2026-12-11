@@ -48,7 +48,7 @@ These come straight from the user research in the brief. Every change must keep 
 ## API (all routes except auth need a valid JWT)
 - `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`
 - `GET /documents`, `POST /documents` (multipart upload, 20 MB limit, pdf/txt/md only), `DELETE /documents/:id`
-- `POST /chat`: body `{ question }`, returns `{ answer, citations: [{documentId, name, version, page, snippet}], found: boolean }`
+- `POST /chat`: body `{ question }`, returns `{ answer, citations: [{ref, documentId, name, version, page, snippet}], found: boolean }`. `ref` is the chunk number the answer cites as `[ref]`, so the UI can link each marker to its citation.
 
 ## Retrieval flow
 1. Embed the question.

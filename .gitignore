@@ -11,6 +11,7 @@ next-env.d.ts
 
 # uploaded user files
 storage/
+storage-test/
 
 # OS / editor
 .DS_Store

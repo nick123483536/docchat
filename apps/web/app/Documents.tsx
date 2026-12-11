@@ -18,7 +18,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const POLL_MS = 2000;
 
 // Upload box + list of the user's documents. Polls while any document is still processing.
-export function Documents() {
+export function Documents({ onChange }: { onChange?: (docs: DocumentInfo[]) => void }) {
   const [docs, setDocs] = useState<DocumentInfo[] | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +29,8 @@ export function Documents() {
     if (!res.ok) throw new Error();
     const data: { documents: DocumentInfo[] } = await res.json();
     setDocs(data.documents);
-  }, []);
+    onChange?.(data.documents);
+  }, [onChange]);
 
   useEffect(() => {
     load().catch(() => setError("Could not load your documents"));

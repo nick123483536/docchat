@@ -14,9 +14,11 @@ export type CompletionRequest = {
   system: string;
   user: string;
   maxTokens: number;
+  // Omitted from the request when undefined (the model's default is used).
+  temperature?: number;
 };
 
-export async function complete({ system, user, maxTokens }: CompletionRequest): Promise<string> {
+export async function complete({ system, user, maxTokens, temperature }: CompletionRequest): Promise<string> {
   const json = await postOpenAI(
     "/chat/completions",
     {
@@ -27,6 +29,7 @@ export async function complete({ system, user, maxTokens }: CompletionRequest): 
       ],
       // max_completion_tokens (not the older max_tokens) works for every current OpenAI chat model.
       max_completion_tokens: maxTokens,
+      ...(temperature === undefined ? {} : { temperature }),
     },
     TIMEOUT_MS,
   );
