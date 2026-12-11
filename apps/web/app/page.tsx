@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Documents } from "./Documents";
 
 type User = { id: string; email: string };
 
-// Home page. For now it only shows who is logged in; documents and chat come in later steps.
+// Home page: who is logged in, and their documents. Chat comes in a later step.
 // The real access check is in the API (every route needs a valid session cookie);
 // this redirect is just so logged-out users land on the login page.
 export default function Home() {
@@ -36,7 +37,7 @@ export default function Home() {
   if (!user) return <main className="mx-auto max-w-xl px-6 py-24 text-gray-500">Loading…</main>;
 
   return (
-    <main className="mx-auto max-w-xl px-6 py-24">
+    <main className="mx-auto max-w-2xl px-6 py-16">
       <header className="flex items-center justify-between">
         <h1 className="text-3xl font-semibold">DocChat</h1>
         <div className="flex items-center gap-3 text-sm">
@@ -47,6 +48,7 @@ export default function Home() {
         </div>
       </header>
       <p className="mt-2 text-gray-600">Ask questions about your own documents.</p>
+      <Documents />
     </main>
   );
 }

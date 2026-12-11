@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { pool } from "./db/pool.ts";
 import { authRouter } from "./routes/auth.ts";
+import { documentsRouter } from "./routes/documents.ts";
 
 export function createApp() {
   const app = express();
@@ -16,6 +17,7 @@ export function createApp() {
   });
 
   app.use("/auth", authRouter);
+  app.use("/documents", documentsRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: "Not found" });
