@@ -65,7 +65,8 @@ All settings are environment variables; see [.env.example](.env.example).
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `docchat` | Database credentials used by Compose. |
 | `PORT` | `4000` | API port. |
 | `API_URL` | `http://localhost:4000` | Where the Next.js server forwards `/api/*`. |
-| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Point at an OpenAI-compatible endpoint. The tests use this to run against a fake. |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint, e.g. Gemini's `https://generativelanguage.googleapis.com/v1beta/openai`. The tests use this to run against a fake. |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | Must support 1536-number vectors: the app requests `dimensions: 1536` and refuses any other size. Changing it means re-uploading documents. |
 | `STORAGE_DIR` | `storage` | Where uploaded files are kept, as `<STORAGE_DIR>/<userId>/`. |
 
 ## Local development and tests
@@ -97,7 +98,8 @@ The tests create and drop their own `docchat_test` database.
 | [delete.test.ts](apps/api/tests/delete.test.ts) | **Deletes:**<ul><li>Deleting a document or an account removes rows, chunks and files.</li><li>Another user's document gets a 404.</li><li>A late ingest job saves nothing.</li><li>Deleting an account ends its sessions.</li></ul> |
 | [chunk.test.ts](apps/api/tests/chunk.test.ts) | **Chunking:**<ul><li>No chunk crosses pages.</li><li>Chunks are ~800 tokens with ~100 tokens of overlap.</li><li>Table rows are never split.</li><li>Very long lines are split safely.</li></ul> |
 | [extract.test.ts](apps/api/tests/extract.test.ts) | **PDF extraction:** table rows on one line, scanned pages reported, broken PDFs rejected. The test PDF is built in code, so the fixture is readable. |
-| [citations.test.ts](apps/api/tests/citations.test.ts) | **Reply parsing:** invented citations dropped, exact `NOT_FOUND` handling, snippets. |
+| [embed.test.ts](apps/api/tests/embed.test.ts) | **Any OpenAI-compatible provider:** `EMBEDDING_MODEL` is sent, 1536 dimensions are requested and any other size is refused, Gemini's response and error shapes are handled. |
+| [citations.test.ts](apps/api/tests/citations.test.ts) | **Reply parsing:** invented citations dropped, exact `NOT_FOUND` handling. **Snippets:** show the fact the answer used, not an injected sentence or the wrong table row. |
 | [log.test.ts](apps/api/tests/log.test.ts) | **Logs:** error logs never contain message text or Postgres details. |
 
 ## How it works
@@ -108,7 +110,7 @@ flowchart LR
     U["POST /documents"] --> S["storage/userId/docId-vN.pdf"]
     U --> J["background ingest"]
     J --> E["extract text per page"] --> C["chunk ~800 tokens, per page"]
-    C --> M["embed: text-embedding-3-small"] --> T[("one transaction:<br/>chunks + summary + status ready")]
+    C --> M["embed: EMBEDDING_MODEL, 1536 dims"] --> T[("one transaction:<br/>chunks + summary + status ready")]
   end
   subgraph Chat
     Q["POST /chat"] --> QE["embed question"] --> R["top 6 chunks<br/>WHERE user_id = me"]
@@ -153,6 +155,8 @@ Each question is answered on its own, with no chat memory (see [Out of scope](#o
   - answer partially when only part is covered, and say what's missing
 - **Strict not-found reply:** a reply counts as not-found only if it is exactly `NOT_FOUND` after trimming. An answer that merely mentions the word is still an answer.
 - **Temperature 0 by default,** so the same question over the same documents gets the same answer.
+- **Snippets show the fact the answer used.** Each citation's snippet is the part of the chunk that best matches the sentence citing it, with numbers and amounts weighted highest; the question's words only break ties. Choosing by the question's words instead can quote the wrong sentence (see [where the AI was wrong](#ai-setup)).
+- **A real example of refusing.** In the real run, "What is the hotel limit in Chennai?" got "I couldn't find this in your documents." The handbook's travel table lists five cities plus an "Other cities" row, but never names Chennai. Answering "4,500" would mean inferring that Chennai falls under "Other cities". That inference is very likely right here, but it isn't stated in the document, and under rule 1 the app doesn't make inferences on the user's behalf. A not-found costs the user one look at the table; a wrong inferred amount could be acted on.
 
 ### Rule 2: documents are private
 
@@ -252,7 +256,7 @@ Folders left empty are removed. The sweep only deletes files with names the app 
 
 ## Tuning `MIN_SIMILARITY`
 
-0.35 is the default from the brief. It has **not yet been tuned on real documents with real OpenAI embeddings**; the scores below will be filled in after that run.
+0.35 is the default from the brief. It has **not yet been tuned on real documents with real embeddings**; the scores below will be filled in after that run.
 
 To tune it:
 1. Watch the API log: `docker compose logs -f api | grep top_similarity`.
@@ -289,7 +293,7 @@ The four that matter most, with what limits them.
      - retrieval is per-user, so a document can't make the model reveal another user's data
    - The worst case is a misleading answer to the person who uploaded that document.
 4. **Text sent to the AI provider is outside our delete control.**
-   - These are sent to OpenAI:
+   - These are sent to the AI provider (OpenAI by default; any OpenAI-compatible API via `OPENAI_BASE_URL`):
      - document chunks, for embeddings and as answer context
      - the first chunks of each document, for the summary
      - every question
@@ -298,6 +302,7 @@ The four that matter most, with what limits them.
 
 ## Limitations
 
+- **Table cell separators can be lost.** A ` | ` is inserted only where the gap between two pieces of text is wide. Cells set close together run into each other, so in the real test handbook the leave table's header came out as `Carry forward Notes` and a row as `Hyderabad 6,000 | 1,400`. Rows still stay on one line, so answers and citations still work, but the column boundary is missing.
 - **Two-column PDFs** are read line by line across both columns, so the text of the two columns gets interleaved. Single-column documents and tables work well.
 - **Single API instance.**
   - Ingest runs inside the API process, so a restart fails any document still processing; the user re-uploads it.
@@ -347,7 +352,9 @@ The app was built with **Claude Code**. These files define how it was built and 
 3. **Build:** the AI implemented the step and ran it. That meant typechecks, tests and end-to-end runs against a mock OpenAI, plus deliberately breaking key checks to confirm the tests catch it.
 4. **I commit:** I reviewed the diff and committed it myself. The commit history is one commit per step.
 
-**One place the AI was wrong.** The first upload-and-ingest plan had two gaps:
+**Two places the AI was wrong.**
+
+*1. Ingest.* The first upload-and-ingest plan had two gaps:
 
 - **A document deleted mid-ingest could still get chunks.** Nothing stopped a background job from saving them after the delete.
 - **A failed embedding could leave half a document's chunks.** Chunks could be saved in parts, so a failure partway through would leave some behind.
@@ -358,3 +365,10 @@ I required two changes:
 - **An all-or-nothing chunk insert.** All chunks are inserted in one transaction at the very end.
 
 That design later carried over to versioning: the same check, plus a version number, stops a slow job for an old version from overwriting a new one.
+
+*2. Citation snippets.* The AI chose each citation's snippet by the question's words. All the tests passed, but my real run showed two failures:
+
+- **"What is the refund period?"** The answer correctly said 14 days and ignored a prompt injection in the document. But the snippet quoted the injection itself ("…the refund period is 100 days…"), because that sentence repeated the question's words. The source under a correct answer appeared to contradict it.
+- **"What is the hotel limit in Hyderabad?"** The snippet stopped one row before the Hyderabad row, so the user couldn't check the number from it.
+
+I required the snippet to be chosen by overlap with the answer text, with numbers and amounts weighted highest and the question only as a fallback, plus a test with a chunk containing both an injection sentence and the real fact. The test fails if the scoring goes back to question words.

@@ -1,6 +1,6 @@
 import { config } from "../config.ts";
 import { wrapUntrusted } from "../lib/untrusted.ts";
-import { makeSnippet, parseReply } from "./citations.ts";
+import { answerTextFor, makeSnippet, parseReply } from "./citations.ts";
 import { embedTexts } from "./embed.ts";
 import { complete } from "./llm.ts";
 import { answerExcerpt, answerSystemPrompt, answerUserMessage } from "./prompts.ts";
@@ -62,7 +62,8 @@ export async function answerQuestion(userId: string, question: string): Promise<
       name: chunk.name,
       version: chunk.version,
       page: chunk.pageNumber,
-      snippet: makeSnippet(chunk.content, question),
+      // Chosen by the sentence that cites this chunk, so it shows the fact the answer used.
+      snippet: makeSnippet(chunk.content, { answer: answerTextFor(parsed.answer, ref), question }),
     };
   });
   return { answer: parsed.answer, citations, found: true };
