@@ -36,12 +36,16 @@ export const config = {
   // Not required at start-up, so the app still boots from a fresh clone without a key.
   // Ingest fails with a clear message instead when it's missing.
   openaiApiKey: process.env.OPENAI_API_KEY ?? "",
-  // Overridable so tests (or an OpenAI-compatible proxy) can stand in for the real API.
+  // Any OpenAI-compatible API (OpenAI, Gemini's /v1beta/openai, a local proxy, or the
+  // fake server in the tests). The key above is sent as a Bearer token to this URL.
   openaiBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/+$/, ""),
   llmModel: process.env.LLM_MODEL ?? "gpt-4.1-mini",
   llmTemperature: llmTemperature(),
+  // Any embedding model that can return EMBEDDING_DIMS-long vectors (we ask for that size).
+  // Changing it means re-uploading documents: vectors from different models can't be compared.
+  embeddingModel: process.env.EMBEDDING_MODEL || "text-embedding-3-small",
 };
 
-// Fixed by the schema: chunks.embedding is vector(1536).
-export const EMBEDDING_MODEL = "text-embedding-3-small";
+// Fixed by the schema: chunks.embedding is vector(1536). Not an env var on purpose:
+// changing it needs a migration, not just a setting.
 export const EMBEDDING_DIMS = 1536;

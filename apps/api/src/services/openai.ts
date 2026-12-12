@@ -21,19 +21,24 @@ function retryDelayMs(attempt: number, retryAfter: string | null): number {
   return Math.min(base + Math.random() * base * 0.5, MAX_DELAY_MS);
 }
 
-// OpenAI error bodies look like {"error": {"code": "...", "type": "...", "message": "..."}}.
-// Keep only the code or type, and only if it looks like an identifier; drop the message.
+// OpenAI error bodies look like {"error": {"code": "...", "type": "...", "message": "..."}};
+// Gemini's look like {"error": {"code": 404, "status": "NOT_FOUND", "message": "..."}},
+// sometimes wrapped in an array. Keep only an identifier-like code, type or status; drop the message.
 async function openAIErrorCode(res: Response): Promise<string | undefined> {
-  const body: unknown = await res.json().catch(() => undefined);
+  const parsed: unknown = await res.json().catch(() => undefined);
+  const body: unknown = Array.isArray(parsed) ? parsed[0] : parsed;
   if (typeof body !== "object" || body === null || !("error" in body)) return undefined;
   const { error } = body;
   if (typeof error !== "object" || error === null) return undefined;
-  const value = ("code" in error && error.code) || ("type" in error && error.type);
-  return typeof value === "string" && /^[a-z0-9_]{1,64}$/i.test(value) ? value : undefined;
+  for (const key of ["code", "type", "status"]) {
+    const value: unknown = key in error ? (error as Record<string, unknown>)[key] : undefined;
+    if (typeof value === "string" && /^[a-z0-9_]{1,64}$/i.test(value)) return value;
+  }
+  return undefined;
 }
 
 /**
- * POSTs JSON to an OpenAI endpoint and returns the parsed JSON body.
+ * POSTs JSON to an OpenAI-compatible endpoint (config.openaiBaseUrl) and returns the parsed JSON body.
  * Each attempt has its own timeout. Retries on 429, 5xx, timeouts and network
  * errors. Other 4xx (bad key, bad request) fail at once: retrying won't help.
  */

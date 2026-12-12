@@ -34,12 +34,13 @@ export function embed(text: string): number[] {
 
 type ChatMessage = { role: string; content: string };
 export type Recorded =
-  | { kind: "embeddings"; input: string[] }
+  | { kind: "embeddings"; input: string[]; model?: string; dimensions?: number }
   | { kind: "summary" | "answer"; system: string; user: string };
 
 export type FakeOpenAI = { url: string; requests: Recorded[]; close: () => Promise<void> };
 
-export async function startFakeOpenAI(): Promise<FakeOpenAI> {
+// returnDims: the vector length to send back, to imitate an endpoint that ignores `dimensions`.
+export async function startFakeOpenAI({ returnDims = DIMS }: { returnDims?: number } = {}): Promise<FakeOpenAI> {
   const requests: Recorded[] = [];
   const server: Server = createServer((req, res) => {
     let raw = "";
@@ -49,10 +50,11 @@ export async function startFakeOpenAI(): Promise<FakeOpenAI> {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(body));
       };
-      const body = JSON.parse(raw) as { input?: string[]; messages?: ChatMessage[] };
+      const body = JSON.parse(raw) as { input?: string[]; model?: string; dimensions?: number; messages?: ChatMessage[] };
       if (req.url?.endsWith("/embeddings") && body.input) {
-        requests.push({ kind: "embeddings", input: body.input });
-        return send({ data: body.input.map((text, index) => ({ index, embedding: embed(text) })) });
+        requests.push({ kind: "embeddings", input: body.input, model: body.model, dimensions: body.dimensions });
+        const sized = (v: number[]) => (returnDims === DIMS ? v : new Array<number>(returnDims).fill(1 / Math.sqrt(returnDims)));
+        return send({ data: body.input.map((text, index) => ({ index, embedding: sized(embed(text)) })) });
       }
       if (req.url?.endsWith("/chat/completions") && body.messages) {
         const [system, user] = body.messages.map((m) => m.content);
