@@ -1,5 +1,7 @@
 # DocChat
 
+[![CI](https://github.com/nick123483536/docchat/actions/workflows/ci.yml/badge.svg)](https://github.com/nick123483536/docchat/actions/workflows/ci.yml)
+
 Chat with your own documents. Sign up, upload PDFs or text files, and ask questions. Every answer cites the document, version and page it came from, and when the documents don't contain the answer, DocChat says so instead of guessing.
 
 Retrieval-augmented generation is built from scratch: Next.js, Express, Postgres with pgvector, and OpenAI for embeddings and answers. No ready-made "chat with your docs" framework is used.
@@ -80,7 +82,12 @@ npm test -w apps/api             # needs only the db container, no OpenAI key
 npm run typecheck
 ```
 
-The tests create and drop their own `docchat_test` database. They don't need an OpenAI key: the full-flow test runs a fake OpenAI server inside the test process. That fake gives the same embedding for the same words, so results are identical on every run. The app still talks to it through its real HTTP client, with retries and response checks.
+The tests create and drop their own `docchat_test` database.
+
+**CI.** [GitHub Actions](.github/workflows/ci.yml) runs on every push and pull request, with no secrets needed. It has two jobs:
+
+- **Typecheck and tests:** runs against a `pgvector/pgvector:pg16` service container.
+- **Docker images build:** runs `docker compose build`, which includes `next build`. This guards the "works from a fresh clone" requirement. They don't need an OpenAI key: the full-flow test runs a fake OpenAI server inside the test process. That fake gives the same embedding for the same words, so results are identical on every run. The app still talks to it through its real HTTP client, with retries and response checks.
 
 | Test file | What it proves |
 |---|---|
@@ -303,6 +310,7 @@ The four that matter most, with what limits them.
 - **No rate limiting** on login, signup, upload or chat.
 - **Token counts are estimated** (3.5 characters per token), not measured with a tokenizer.
 - **The summary** sees only the first three chunks of a document.
+- **CI actions are referenced by major version** (`actions/checkout@v4`), not pinned to a commit SHA. Pinning to a SHA would protect against a compromised action release.
 
 ## Out of scope for v1
 
@@ -317,7 +325,6 @@ The four that matter most, with what limits them.
 
 ## Next steps
 
-- CI: run the test suite on every push against a pgvector service container.
 - A job queue for ingest, so the API can run as several instances.
 - OCR for pages flagged as scanned.
 - Count tokens with a tokenizer instead of estimating.
