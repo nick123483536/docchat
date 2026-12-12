@@ -17,3 +17,6 @@ storage-test/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Written and re-created by `next dev` (Next.js 16); CLAUDE.md is this repo's AI instruction file
+apps/web/AGENTS.md

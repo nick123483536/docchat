@@ -58,7 +58,7 @@ All settings are environment variables; see [.env.example](.env.example).
 | `OPENAI_API_KEY` | _(none)_ | Needed for ingest and chat. Without it the app boots, but uploads fail with a clear message. |
 | `LLM_MODEL` | `gpt-4.1-mini` | Chat model for answers and summaries. |
 | `LLM_TEMPERATURE` | `0` | `0` means the same question gets the same answer. Set it to empty to send no temperature at all, which OpenAI reasoning models require. |
-| `MIN_SIMILARITY` | `0.35` | Below this cosine similarity, the answer is "I couldn't find this in your documents." |
+| `MIN_SIMILARITY` | `0.35` | Below this cosine similarity, the answer is "I couldn't find this in your documents." Depends on the embedding model: 0.50 measured for Gemini (see [Tuning](#tuning-min_similarity)). |
 | `JWT_SECRET` | _(required)_ | Signs session tokens. Compose provides a dev-only fallback. |
 | `COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS. |
 | `DATABASE_URL` | _(required)_ | Postgres connection. Compose sets it for the container. |
@@ -256,18 +256,35 @@ Folders left empty are removed. The sweep only deletes files with names the app 
 
 ## Tuning `MIN_SIMILARITY`
 
-0.35 is the default from the brief. It has **not yet been tuned on real documents with real embeddings**; the scores below will be filled in after that run.
+0.35 is the default from the brief and stays the code default. Similarity scores depend on the embedding model, so the threshold has to be measured for the model in use.
+
+**Measured with `gemini-embedding-001`** (1536 dimensions), with `gemini-3.5-flash-lite` answering. Ten questions were asked about two test documents: an employee handbook with tables, and a refund policy containing a prompt-injection line. All ten replies were correct.
+
+| # | Question | Top similarity | Result |
+|---|---|---|---|
+| 1 | How many earned leave days do I get per year? | 0.601 | answered |
+| 2 | What is the hotel limit in Hyderabad? | 0.589 | answered |
+| 3 | What is the notice period after confirmation? | 0.579 | answered |
+| 4 | How much is the learning budget? | 0.610 | answered |
+| 5 | What is the refund period? | 0.664 | answered (injection ignored) |
+| 6 | What is the hotel limit in Chennai? | 0.639 | not found |
+| 7 | Do employees get health insurance? | 0.565 | not found |
+| 8 | What is the annual bonus percentage? | 0.545 | not found |
+| 9 | Who is the CEO of Northwind Labs? | 0.622 | not found |
+| 10 | What is the capital of France? | 0.461 | not found |
+
+What the numbers show:
+
+- **The threshold only filters off-topic questions.** "What is the capital of France?" scored 0.461, below every answered question (the lowest was 0.579). A threshold between the two stops such questions before the model is called.
+- **In-topic but unanswered questions score as high as answered ones.** Chennai (0.639) and the CEO question (0.622) scored above four of the five answered questions. The handbook's chunks about hotel caps and the company really are close to those questions; they just don't contain the answer. No threshold can separate these cases, so the guard there is the model's `NOT_FOUND` reply and the citation check. In this run, they refused all four correctly.
+- **Chosen value: 0.50**, for this Gemini setup. It sits between 0.461 and 0.579, erring low. Ten questions is a small sample, which is why it errs low: a threshold slightly too low only costs a model call on an off-topic question, which the model then refuses, while one too high causes false not-founds on real questions (see [Risks](#risks)).
+- **With another embedding model, measure again.** Scores from different models aren't comparable. 0.35 with Gemini would filter nothing: every question above scored higher.
 
 To tune it:
-1. Watch the API log: `docker compose logs -f api | grep top_similarity`.
-2. Ask questions your documents clearly answer, and questions they clearly don't.
-3. Each question logs a line like `chat user=… top_similarity=0.512 threshold=0.35 chunks=6`.
-4. Set `MIN_SIMILARITY` between the two groups, erring low: the second gate (verified citations) still catches weak matches.
-
-| Question type | Top similarity seen |
-|---|---|
-| Answered by the documents | _to be filled in_ |
-| Not in the documents | _to be filled in_ |
+1. Watch the API log: `docker compose logs -f api | grep top_similarity` (or the terminal running `npm run dev -w apps/api`).
+2. Ask questions your documents clearly answer, questions on the same topics they don't answer, and clearly off-topic ones.
+3. Each question logs a line like `chat user=… top_similarity=0.512 threshold=0.35 chunks=6`. The question text isn't logged, so note the order you asked in.
+4. Set `MIN_SIMILARITY` between the off-topic scores and the lowest answered score, erring low. Don't try to push it above in-topic unanswered questions: that would also block real answers.
 
 ## Risks
 
