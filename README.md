@@ -6,7 +6,7 @@ Chat with your own documents. Sign up, upload PDFs or text files, and ask questi
 
 Retrieval-augmented generation is built from scratch: Next.js, Express, Postgres with pgvector, and OpenAI for embeddings and answers. No ready-made "chat with your docs" framework is used.
 
-**Demo video:** _link to be added_
+**Demo video:** [watch on Google Drive](https://drive.google.com/file/d/1tFOj3nS8zuivFHctcx7YzdTB36hGyQzn/view?usp=sharing)
 
 | Answer with citations | Not found |
 |---|---|
