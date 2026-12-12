@@ -10,7 +10,7 @@ Retrieval-augmented generation is built from scratch: Next.js, Express, Postgres
 
 | Answer with citations | Not found |
 |---|---|
-| _Screenshot to be added: `docs/answer.png`_ | _Screenshot to be added: `docs/not-found.png`_ |
+| ![An answer with a cited source](docs/answer.png)<br>*An answer with its cited source (document, version, page and the exact text)* | ![A not-found reply](docs/not-found.png)<br>*A question the documents don't answer: the app refuses instead of guessing* |
 
 ## The six product rules, and where each is enforced
 
