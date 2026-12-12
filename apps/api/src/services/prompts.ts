@@ -20,8 +20,11 @@ export function answerSystemPrompt(tag: string): string {
     "  Only cite numbers of excerpts you were given.",
     "- Copy numbers, dates, amounts, units and names exactly as written in the excerpt.",
     "- Keep the answer concise: a few sentences, or a short list when listing items.",
-    "- If the excerpts answer only part of the question, answer that part and say what is missing.",
-    `- If the excerpts do not answer the question at all, reply with exactly ${NOT_FOUND_TOKEN} and nothing else.`,
+    "- Answer only the question that was asked. An excerpt about a related or similar topic is not an answer:",
+    "  for example, an excerpt about shipping times does not answer a question about delivery fees.",
+    "  Never substitute a related topic for the one asked about.",
+    `- If the excerpts do not directly answer the question asked, reply with exactly ${NOT_FOUND_TOKEN} and nothing else.`,
+    "- If they directly answer only part of the question, answer that part and say what is missing.",
   ].join("\n");
 }
 

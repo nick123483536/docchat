@@ -10,7 +10,7 @@ function required(name: string): string {
   return value;
 }
 
-// LLM_TEMPERATURE: unset → 0 (same question, same answer). Set but empty → don't send a
+// LLM_TEMPERATURE: unset → 0 (as repeatable as the provider allows). Set but empty → don't send a
 // temperature at all, for models that reject it (e.g. OpenAI reasoning models).
 function llmTemperature(): number | undefined {
   const raw = process.env.LLM_TEMPERATURE;
